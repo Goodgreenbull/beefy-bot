@@ -980,13 +980,15 @@ class ClankerLaunchFeed:
                 "includeMarket": "true",
             },
         )
-        rows = payload.get("data", []) if isinstance(payload, dict) else []
+        rows = payload.get("data", payload.get("tokens")) if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise ValueError("Unexpected Clanker token index")
         candidates: list[Candidate] = []
         for row in rows:
-            if not isinstance(row, dict):
+            if not isinstance(row, dict) or str(row.get("chain_id", row.get("chainId", 8453))) != "8453":
                 continue
             address = row.get("contract_address") or row.get("contractAddress") or row.get("address")
-            if not address:
+            if not isinstance(address, str) or not re.fullmatch(r"0x[a-fA-F0-9]{40}", address):
                 continue
             market = row.get("market") or row.get("market_data") or {}
             user = row.get("user") or row.get("deployer") or {}

@@ -597,6 +597,7 @@ class SignalScorer:
             "5m buy share below 50%, unique buyers stop accelerating, liquidity falls 20%, "
             "or deployer/smart-wallet selling appears"
         )
+        snapshot.raw["hard_risk"] = hard_risk
         return ScoreResult(
             score=final_score,
             stage=stage,

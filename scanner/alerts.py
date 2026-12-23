@@ -53,6 +53,25 @@ def _setup_summary(snapshot: MarketSnapshot, result: ScoreResult) -> str:
 
 
 def format_alert(candidate: Candidate, snapshot: MarketSnapshot, result: ScoreResult) -> str:
+    if result.signal in {"LEAD", "MOMENTUM"}:
+        label = "🔎 EARLY LEAD" if result.signal == "LEAD" else "📈 STRONGER MOMENTUM · 2 windows"
+        ca = candidate.token_address
+        title = html.escape(" ".join((candidate.name or candidate.symbol or "Unknown").split())[:60])
+        first = _money(candidate.metadata.get("first_detected_market_cap_usd"))
+        source = html.escape(candidate.source[:80])
+        value = ("MC " + _money(snapshot.market_cap_usd) if snapshot.market_cap_usd
+                 else "FDV " + _money(snapshot.fdv_usd))
+        return (
+            f"<b>{label} · BASE</b>\n{title}\n<code>{ca}</code>\n"
+            f"First seen {candidate.discovered_at:%d %b %H:%M} UTC · first MC/FDV {first}\n"
+            f"{value} · liquidity {_money(snapshot.liquidity_usd)}\n"
+            f"5m {_money(snapshot.volume_5m_usd)} · {snapshot.buys_5m} buys / {snapshot.sells_5m} sells"
+            f" · {snapshot.price_change_5m:+.1f}%\n"
+            f"{source} · DEX Screener\n"
+            "Research only · identity, unique demand and sellability unconfirmed.\n"
+            f'<a href="https://basescan.org/token/{ca}">BaseScan</a> · '
+            f'<a href="https://dexscreener.com/base/{ca}">Chart</a>'
+        )
     origin = candidate.launch_at or candidate.discovered_at
     age_minutes = max(0, int((datetime.now(timezone.utc) - origin).total_seconds() / 60))
     age = f"{age_minutes}m" if age_minutes < 120 else f"{age_minutes / 60:.1f}h"

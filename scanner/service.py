@@ -12,6 +12,7 @@ import aiohttp
 from .config import ScannerConfig
 from .feeds import (
     BankrLaunchFeed,
+    ClankerLaunchFeed,
     BaselineLaunchFeed,
     DexScreenerProfilesFeed,
     DexScreenerEnricher,
@@ -38,6 +39,7 @@ from .scoring import SignalScorer
 from .state import SQLiteState
 from .wallet_discovery import WalletSwapDiscoveryFeed
 from .health import log_feed_error
+from .projects import deliver_project, project_tier
 from .quality import apply_quality_trial
 
 
@@ -73,6 +75,7 @@ class ScannerService:
         self.smart_wallet_monitor = SmartWalletMonitor(config)
         self.feeds = [
             WalletSwapDiscoveryFeed(config),
+            ClankerLaunchFeed(),
             BankrLaunchFeed(config),
             PoolsFunLaunchFeed(),
             FlaunchFeed(config),
@@ -757,6 +760,9 @@ class ScannerService:
                         candidate.metadata.get("wallet_discovery_tx", "")))
                 )
                 wallet_evidence["swap_observed_at"] = candidate.metadata.get("wallet_discovery_at")
+                snapshot.raw["project_tier"] = project_tier(
+                    candidate, snapshot, history, datetime.now(timezone.utc)
+                )
                 result = apply_quality_trial(snapshot, history, result)
                 self.state.add_snapshot(candidate.key, snapshot)
                 candidate.metadata["first_detected_market_cap_usd"] = (
@@ -809,6 +815,7 @@ class ScannerService:
                     try:
                         await self.alert_callback(candidate, snapshot, result)
                         self.state.mark_feed_success("telegram-alerts", 1)
+                        self.state.set_cursor("project:" + candidate.key, "MAIN")
                         alert_id = self.state.record_alert(candidate.key, result, snapshot)
                         if result.signal != "PULSE":
                             try:
@@ -826,6 +833,15 @@ class ScannerService:
                     except Exception as error:
                         self.state.mark_feed_error("telegram-alerts", error)
 
+            projects = 0
+            if warmup_complete and self.alert_callback and alert_count < self.config.max_alerts_per_cycle:
+                try:
+                    projects = await deliver_project(self.state, self.alert_callback, finalised)
+                except Exception as error:
+                    self.state.mark_feed_error("telegram-projects", error)
+            print(f"Base discovery: clanker={sum(c.source == 'clanker' for c in discovered)} "
+                  f"enriched={enriched_count} research={sum(bool(m.raw.get('project_tier')) for _, m, _ in finalised)} "
+                  f"sent={projects} main={alert_count} warmup={not warmup_complete}", flush=True)
             if not warmup_complete:
                 self.state.set_cursor("scanner:warmup_cycles", str(completed_warmups + 1))
 
@@ -837,7 +853,8 @@ class ScannerService:
                 "wallet_discoveries": len(wallet_discoveries),
                 "wallet_alerts": wallet_alerts,
                 "enriched": enriched_count,
-                "alerts": alert_count,
+                "alerts": alert_count + projects,
+                "project_alerts": projects,
                 "pulses": pulse_count,
                 "protects": protect_count,
                 "outcomes": outcome_count,
